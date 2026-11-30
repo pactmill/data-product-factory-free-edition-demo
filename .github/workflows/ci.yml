@@ -1,0 +1,51 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  compile-and-breaking:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: compiler
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Compile customer_order_facts
+        run: |
+          PYTHONPATH=. python3 -m dpf_compiler compile \
+            --odcs fixtures/customer_order_facts.odcs.yaml \
+            --odps fixtures/customer_order_facts.odps.yaml \
+            --out out/
+
+      - name: Assert emit artifacts exist
+        run: |
+          test -f out/jsonschema.json
+          test -f out/expectations.json
+          test -f out/monitor_freshness.yaml
+          test -f out/mcp_tool.json
+          test -f out/ci_breaking_hint.md
+
+      - name: check-breaking must fail on breaking fixture
+        run: |
+          set +e
+          PYTHONPATH=. python3 -m dpf_compiler check-breaking \
+            --before fixtures/customer_order_facts.odcs.yaml \
+            --after fixtures/customer_order_facts.breaking.odcs.yaml
+          code=$?
+          set -e
+          if [ "$code" -eq 0 ]; then
+            echo "expected non-zero exit from check-breaking" >&2
+            exit 1
+          fi
+          echo "check-breaking exited $code (expected failure)"
